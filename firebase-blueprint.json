@@ -1,0 +1,230 @@
+{
+  "entities": {
+    "AppSettings": {
+      "title": "AppSettings",
+      "description": "Global access control and public search settings managed by admins.",
+      "type": "object",
+      "properties": {
+        "isPublicAccessEnabled": { "type": "boolean", "description": "Whether unauthenticated users can access the full app." },
+        "isPublicSearchEnabled": { "type": "boolean", "description": "Whether unauthenticated users can search public voter projection." },
+        "publicSearchTitle": { "type": "string", "maxLength": 160 },
+        "publicSearchNote": { "type": "string", "maxLength": 400 },
+        "updatedAt": { "type": "string", "format": "date-time" },
+        "updatedBy": { "type": "string", "maxLength": 160 }
+      },
+      "required": ["isPublicAccessEnabled", "isPublicSearchEnabled", "publicSearchTitle", "publicSearchNote", "updatedAt", "updatedBy"]
+    },
+    "AllowedEmail": {
+      "title": "AllowedEmail",
+      "description": "Allowlisted Gmail address granted access to the management workspace.",
+      "type": "object",
+      "properties": {
+        "email": { "type": "string", "maxLength": 160 },
+        "role": { "type": "string", "enum": ["admin", "editor", "viewer"] },
+        "note": { "type": "string", "maxLength": 200 },
+        "addedBy": { "type": "string", "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["email", "role", "note", "addedBy", "createdAt", "updatedAt"]
+    },
+    "PollingCenter": {
+      "title": "PollingCenter",
+      "description": "Polling center metadata and workflow status.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "maxLength": 240 },
+        "district": { "type": "string", "maxLength": 100 },
+        "upazila": { "type": "string", "maxLength": 100 },
+        "unionOrMunicipality": { "type": "string", "maxLength": 120 },
+        "wardNo": { "type": "string", "maxLength": 40 },
+        "voterArea": { "type": "string", "maxLength": 160 },
+        "village": { "type": "string", "maxLength": 160 },
+        "publishDate": { "type": "string", "maxLength": 60 },
+        "listGender": { "type": "string", "enum": ["পুরুষ", "মহিলা", "মিশ্র", "অজানা"] },
+        "status": { "type": "string", "enum": ["pending", "complete", "usable"] },
+        "notes": { "type": "string", "maxLength": 400 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "status", "listGender", "ownerId", "createdAt", "updatedAt"]
+    },
+    "VoterRecord": {
+      "title": "VoterRecord",
+      "description": "Private full voter record including campaign supporter and election-day tracking.",
+      "type": "object",
+      "properties": {
+        "centerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "serialNo": { "type": "string", "maxLength": 40 },
+        "name": { "type": "string", "maxLength": 200 },
+        "voterNo": { "type": "string", "maxLength": 60 },
+        "fatherOrHusband": { "type": "string", "maxLength": 200 },
+        "mother": { "type": "string", "maxLength": 200 },
+        "occupation": { "type": "string", "maxLength": 100 },
+        "dob": { "type": "string", "maxLength": 40 },
+        "address": { "type": "string", "maxLength": 400 },
+        "houseOrHolding": { "type": "string", "maxLength": 120 },
+        "village": { "type": "string", "maxLength": 160 },
+        "wardNo": { "type": "string", "maxLength": 40 },
+        "unionOrMunicipality": { "type": "string", "maxLength": 120 },
+        "upazila": { "type": "string", "maxLength": 100 },
+        "district": { "type": "string", "maxLength": 100 },
+        "gender": { "type": "string", "enum": ["পুরুষ", "মহিলা", "অন্যান্য", "অজানা"] },
+        "confidence": { "type": "number" },
+        "uncertainFields": { "type": "array" },
+        "rawNote": { "type": "string", "maxLength": 300 },
+        "isBookmarked": { "type": "boolean" },
+        "isSupporter": { "type": "boolean" },
+        "hasVoted": { "type": "boolean" },
+        "householdKey": { "type": "string", "maxLength": 260 },
+        "sourcePage": { "type": "number" },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["centerId", "name", "gender", "isBookmarked", "isSupporter", "hasVoted", "ownerId", "createdAt", "updatedAt"]
+    },
+    "PublicVoter": {
+      "title": "PublicVoter",
+      "description": "Public-safe voter lookup projection without campaign tracking or admin metadata.",
+      "type": "object",
+      "properties": {
+        "centerId": { "type": "string", "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "centerName": { "type": "string", "maxLength": 240 },
+        "serialNo": { "type": "string", "maxLength": 40 },
+        "name": { "type": "string", "maxLength": 200 },
+        "voterNo": { "type": "string", "maxLength": 60 },
+        "fatherOrHusband": { "type": "string", "maxLength": 200 },
+        "mother": { "type": "string", "maxLength": 200 },
+        "dob": { "type": "string", "maxLength": 40 },
+        "occupation": { "type": "string", "maxLength": 100 },
+        "address": { "type": "string", "maxLength": 400 },
+        "village": { "type": "string", "maxLength": 160 },
+        "wardNo": { "type": "string", "maxLength": 40 },
+        "unionOrMunicipality": { "type": "string", "maxLength": 120 },
+        "upazila": { "type": "string", "maxLength": 100 },
+        "district": { "type": "string", "maxLength": 100 },
+        "gender": { "type": "string", "enum": ["পুরুষ", "মহিলা", "অন্যান্য", "অজানা"] },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["centerId", "name", "gender", "updatedAt"]
+    },
+    "CandidateProfile": {
+      "title": "CandidateProfile",
+      "description": "Candidate branding details for voter slips and banners.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "maxLength": 180 },
+        "designation": { "type": "string", "maxLength": 160 },
+        "electionTitle": { "type": "string", "maxLength": 200 },
+        "areaLabel": { "type": "string", "maxLength": 200 },
+        "symbolId": { "type": "string", "maxLength": 60 },
+        "symbolName": { "type": "string", "maxLength": 100 },
+        "customSymbolDataUrl": { "type": "string", "maxLength": 260000 },
+        "photoDataUrl": { "type": "string", "maxLength": 260000 },
+        "slogan": { "type": "string", "maxLength": 300 },
+        "phone": { "type": "string", "maxLength": 40 },
+        "defaultDesignId": { "type": "string", "maxLength": 60 },
+        "defaultThemeId": { "type": "string", "maxLength": 40 },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "symbolId", "symbolName", "defaultDesignId", "defaultThemeId", "ownerId", "createdAt", "updatedAt"]
+    },
+    "CustomPosterTemplate": {
+      "title": "CustomPosterTemplate",
+      "description": "Custom poster background and draggable overlay geometry.",
+      "type": "object",
+      "properties": {
+        "name": { "type": "string", "maxLength": 160 },
+        "orientation": { "type": "string", "enum": ["portrait", "landscape"] },
+        "bgDataUrl": { "type": "string", "maxLength": 450000 },
+        "boxX": { "type": "number" },
+        "boxY": { "type": "number" },
+        "boxWidth": { "type": "number" },
+        "boxHeight": { "type": "number" },
+        "fontSize": { "type": "number" },
+        "textColor": { "type": "string", "maxLength": 30 },
+        "bgColor": { "type": "string", "maxLength": 30 },
+        "bgOpacity": { "type": "number" },
+        "borderRadius": { "type": "number" },
+        "showCenterLine": { "type": "boolean" },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["name", "orientation", "bgDataUrl", "ownerId", "createdAt", "updatedAt"]
+    },
+    "PrintLogItem": {
+      "title": "PrintLogItem",
+      "description": "Audit log for slip printing and exports.",
+      "type": "object",
+      "properties": {
+        "centerId": { "type": "string", "maxLength": 128 },
+        "centerName": { "type": "string", "maxLength": 240 },
+        "candidateName": { "type": "string", "maxLength": 180 },
+        "designName": { "type": "string", "maxLength": 120 },
+        "genderFilter": { "type": "string", "maxLength": 40 },
+        "slipsPerPage": { "type": "number" },
+        "voterCount": { "type": "number" },
+        "mode": { "type": "string", "enum": ["a4-print", "png", "pos-58mm", "csv"] },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "timestamp": { "type": "string", "format": "date-time" }
+      },
+      "required": ["centerId", "centerName", "voterCount", "mode", "ownerId", "timestamp"]
+    },
+    "SearchHistoryItem": {
+      "title": "SearchHistoryItem",
+      "description": "Private search history item owned by the signed-in user.",
+      "type": "object",
+      "properties": {
+        "query": { "type": "string", "maxLength": 240 },
+        "filtersSummary": { "type": "string", "maxLength": 400 },
+        "resultCount": { "type": "number" },
+        "ownerId": { "type": "string", "maxLength": 128 },
+        "timestamp": { "type": "string", "format": "date-time" }
+      },
+      "required": ["query", "resultCount", "ownerId", "timestamp"]
+    }
+  },
+  "firestore": {
+    "/settings/{settingId}": {
+      "schema": { "$ref": "#/entities/AppSettings" },
+      "description": "Global application visibility and public search toggle (document id: app)."
+    },
+    "/allowedEmails/{emailDocId}": {
+      "schema": { "$ref": "#/entities/AllowedEmail" },
+      "description": "Allowlisted Gmail accounts and their RBAC role (admin, editor, viewer)."
+    },
+    "/centers/{centerId}": {
+      "schema": { "$ref": "#/entities/PollingCenter" },
+      "description": "Polling centers managed by authorized workspace users."
+    },
+    "/voters/{voterId}": {
+      "schema": { "$ref": "#/entities/VoterRecord" },
+      "description": "Private full voter list with campaign supporter and election-day status."
+    },
+    "/publicVoters/{voterId}": {
+      "schema": { "$ref": "#/entities/PublicVoter" },
+      "description": "Public-safe voter projection readable only when public search is enabled."
+    },
+    "/candidates/{candidateId}": {
+      "schema": { "$ref": "#/entities/CandidateProfile" },
+      "description": "Saved candidate profiles."
+    },
+    "/posters/{posterId}": {
+      "schema": { "$ref": "#/entities/CustomPosterTemplate" },
+      "description": "Custom uploaded poster templates."
+    },
+    "/printLogs/{logId}": {
+      "schema": { "$ref": "#/entities/PrintLogItem" },
+      "description": "Print and export logs."
+    },
+    "/searchHistory/{historyId}": {
+      "schema": { "$ref": "#/entities/SearchHistoryItem" },
+      "description": "Per-user search history."
+    }
+  }
+}

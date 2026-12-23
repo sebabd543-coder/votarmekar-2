@@ -1,0 +1,492 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ============ GLOBAL PRIMITIVES ============
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null && request.auth.uid is string;
+    }
+
+    function isVerified() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function emailKey(email) {
+      return email.lower().replace('[^a-z0-9]', '_');
+    }
+
+    function currentEmailKey() {
+      return emailKey(request.auth.token.email);
+    }
+
+    function isChiefAdmin() {
+      return isVerified()
+        && request.auth.token.email is string
+        && request.auth.token.email.lower() == 'sebabd543@gmail.com';
+    }
+
+    function allowedEmailPath() {
+      return /databases/$(database)/documents/allowedEmails/$(currentEmailKey());
+    }
+
+    function hasAllowedDoc() {
+      return isVerified() && request.auth.token.email is string && exists(allowedEmailPath());
+    }
+
+    function allowedRole() {
+      return hasAllowedDoc() ? get(allowedEmailPath()).data.role : '';
+    }
+
+    function isAdmin() {
+      return isChiefAdmin() || allowedRole() == 'admin';
+    }
+
+    function isEditor() {
+      return isAdmin() || allowedRole() == 'editor';
+    }
+
+    function isMember() {
+      return isEditor() || allowedRole() == 'viewer';
+    }
+
+    function isPublicSearchOn() {
+      return exists(/databases/$(database)/documents/settings/app)
+        && get(/databases/$(database)/documents/settings/app).data.isPublicSearchEnabled == true;
+    }
+
+    function isPublicAccessOn() {
+      return exists(/databases/$(database)/documents/settings/app)
+        && get(/databases/$(database)/documents/settings/app).data.isPublicAccessEnabled == true;
+    }
+
+    function isOptStr(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    function isOptNum(data, key) {
+      return !(key in data) || (data[key] is number);
+    }
+
+    function isOptBool(data, key) {
+      return !(key in data) || (data[key] is bool);
+    }
+
+    // ============ VALIDATION BLUEPRINTS ============
+    function isValidSettings(data) {
+      return data.keys().hasAll([
+          'isPublicAccessEnabled',
+          'isPublicSearchEnabled',
+          'publicSearchTitle',
+          'publicSearchNote',
+          'updatedAt',
+          'updatedBy'
+        ])
+        && data.keys().hasOnly([
+          'isPublicAccessEnabled',
+          'isPublicSearchEnabled',
+          'publicSearchTitle',
+          'publicSearchNote',
+          'updatedAt',
+          'updatedBy'
+        ])
+        && data.isPublicAccessEnabled is bool
+        && data.isPublicSearchEnabled is bool
+        && data.publicSearchTitle is string && data.publicSearchTitle.size() <= 160
+        && data.publicSearchNote is string && data.publicSearchNote.size() <= 400
+        && data.updatedAt == request.time
+        && data.updatedBy is string && data.updatedBy.size() <= 160;
+    }
+
+    function isValidAllowedEmail(data) {
+      return data.keys().hasAll(['email', 'role', 'note', 'addedBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['email', 'role', 'note', 'addedBy', 'createdAt', 'updatedAt'])
+        && data.email is string && data.email.size() >= 5 && data.email.size() <= 160
+        && data.role in ['admin', 'editor', 'viewer']
+        && data.note is string && data.note.size() <= 200
+        && data.addedBy is string && data.addedBy.size() <= 160
+        && data.createdAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function isValidCenter(data) {
+      return data.keys().hasAll(['name', 'status', 'listGender', 'ownerId', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'name', 'district', 'upazila', 'unionOrMunicipality', 'wardNo',
+          'voterArea', 'village', 'publishDate', 'listGender', 'status',
+          'notes', 'ownerId', 'createdAt', 'updatedAt'
+        ])
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 240
+        && isOptStr(data, 'district', 100)
+        && isOptStr(data, 'upazila', 100)
+        && isOptStr(data, 'unionOrMunicipality', 120)
+        && isOptStr(data, 'wardNo', 40)
+        && isOptStr(data, 'voterArea', 160)
+        && isOptStr(data, 'village', 160)
+        && isOptStr(data, 'publishDate', 60)
+        && data.listGender in ['পুরুষ', 'মহিলা', 'মিশ্র', 'অজানা']
+        && data.status in ['pending', 'complete', 'usable']
+        && isOptStr(data, 'notes', 400)
+        && data.ownerId is string && data.ownerId.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function isValidVoter(data) {
+      return data.keys().hasAll([
+          'centerId', 'name', 'gender', 'isBookmarked',
+          'isSupporter', 'hasVoted', 'ownerId', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'centerId', 'serialNo', 'name', 'voterNo', 'fatherOrHusband',
+          'mother', 'occupation', 'dob', 'address', 'houseOrHolding',
+          'village', 'wardNo', 'unionOrMunicipality', 'upazila', 'district',
+          'gender', 'confidence', 'uncertainFields', 'rawNote',
+          'isBookmarked', 'isSupporter', 'hasVoted', 'householdKey',
+          'sourcePage', 'ownerId', 'createdAt', 'updatedAt'
+        ])
+        && isValidId(data.centerId)
+        && isOptStr(data, 'serialNo', 40)
+        && data.name is string && data.name.size() <= 200
+        && isOptStr(data, 'voterNo', 60)
+        && isOptStr(data, 'fatherOrHusband', 200)
+        && isOptStr(data, 'mother', 200)
+        && isOptStr(data, 'occupation', 100)
+        && isOptStr(data, 'dob', 40)
+        && isOptStr(data, 'address', 400)
+        && isOptStr(data, 'houseOrHolding', 120)
+        && isOptStr(data, 'village', 160)
+        && isOptStr(data, 'wardNo', 40)
+        && isOptStr(data, 'unionOrMunicipality', 120)
+        && isOptStr(data, 'upazila', 100)
+        && isOptStr(data, 'district', 100)
+        && data.gender in ['পুরুষ', 'মহিলা', 'অন্যান্য', 'অজানা']
+        && isOptNum(data, 'confidence')
+        && (!('uncertainFields' in data) || (data.uncertainFields is list && data.uncertainFields.size() <= 12 && (data.uncertainFields.size() == 0 || data.uncertainFields[0] is string)))
+        && isOptStr(data, 'rawNote', 300)
+        && data.isBookmarked is bool
+        && data.isSupporter is bool
+        && data.hasVoted is bool
+        && isOptStr(data, 'householdKey', 260)
+        && isOptNum(data, 'sourcePage')
+        && data.ownerId is string && data.ownerId.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function isValidPublicVoter(data) {
+      return data.keys().hasAll(['centerId', 'name', 'gender', 'updatedAt'])
+        && data.keys().hasOnly([
+          'centerId', 'centerName', 'serialNo', 'name', 'voterNo',
+          'fatherOrHusband', 'mother', 'dob', 'occupation', 'address',
+          'village', 'wardNo', 'unionOrMunicipality', 'upazila', 'district',
+          'gender', 'updatedAt'
+        ])
+        && isValidId(data.centerId)
+        && isOptStr(data, 'centerName', 240)
+        && isOptStr(data, 'serialNo', 40)
+        && data.name is string && data.name.size() <= 200
+        && isOptStr(data, 'voterNo', 60)
+        && isOptStr(data, 'fatherOrHusband', 200)
+        && isOptStr(data, 'mother', 200)
+        && isOptStr(data, 'dob', 40)
+        && isOptStr(data, 'occupation', 100)
+        && isOptStr(data, 'address', 400)
+        && isOptStr(data, 'village', 160)
+        && isOptStr(data, 'wardNo', 40)
+        && isOptStr(data, 'unionOrMunicipality', 120)
+        && isOptStr(data, 'upazila', 100)
+        && isOptStr(data, 'district', 100)
+        && data.gender in ['পুরুষ', 'মহিলা', 'অন্যান্য', 'অজানা']
+        && data.updatedAt == request.time;
+    }
+
+    function isValidCandidate(data) {
+      return data.keys().hasAll([
+          'name', 'symbolId', 'symbolName', 'defaultDesignId',
+          'defaultThemeId', 'ownerId', 'createdAt', 'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'name', 'designation', 'electionTitle', 'areaLabel',
+          'symbolId', 'symbolName', 'customSymbolDataUrl', 'photoDataUrl',
+          'slogan', 'phone', 'defaultDesignId', 'defaultThemeId',
+          'ownerId', 'createdAt', 'updatedAt'
+        ])
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 180
+        && isOptStr(data, 'designation', 160)
+        && isOptStr(data, 'electionTitle', 200)
+        && isOptStr(data, 'areaLabel', 200)
+        && data.symbolId is string && data.symbolId.size() <= 60
+        && data.symbolName is string && data.symbolName.size() <= 100
+        && isOptStr(data, 'customSymbolDataUrl', 260000)
+        && isOptStr(data, 'photoDataUrl', 260000)
+        && isOptStr(data, 'slogan', 300)
+        && isOptStr(data, 'phone', 40)
+        && data.defaultDesignId is string && data.defaultDesignId.size() <= 60
+        && data.defaultThemeId is string && data.defaultThemeId.size() <= 40
+        && data.ownerId is string && data.ownerId.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function isValidPoster(data) {
+      return data.keys().hasAll(['name', 'orientation', 'bgDataUrl', 'ownerId', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly([
+          'name', 'orientation', 'bgDataUrl', 'boxX', 'boxY',
+          'boxWidth', 'boxHeight', 'fontSize', 'textColor', 'bgColor',
+          'bgOpacity', 'borderRadius', 'showCenterLine', 'ownerId',
+          'createdAt', 'updatedAt'
+        ])
+        && data.name is string && data.name.size() >= 1 && data.name.size() <= 160
+        && data.orientation in ['portrait', 'landscape']
+        && data.bgDataUrl is string && data.bgDataUrl.size() <= 450000
+        && isOptNum(data, 'boxX')
+        && isOptNum(data, 'boxY')
+        && isOptNum(data, 'boxWidth')
+        && isOptNum(data, 'boxHeight')
+        && isOptNum(data, 'fontSize')
+        && isOptStr(data, 'textColor', 30)
+        && isOptStr(data, 'bgColor', 30)
+        && isOptNum(data, 'bgOpacity')
+        && isOptNum(data, 'borderRadius')
+        && isOptBool(data, 'showCenterLine')
+        && data.ownerId is string && data.ownerId.size() <= 128
+        && data.createdAt is timestamp
+        && data.updatedAt == request.time;
+    }
+
+    function isValidPrintLog(data) {
+      return data.keys().hasAll(['centerId', 'centerName', 'voterCount', 'mode', 'ownerId', 'timestamp'])
+        && data.keys().hasOnly([
+          'centerId', 'centerName', 'candidateName', 'designName',
+          'genderFilter', 'slipsPerPage', 'voterCount', 'mode', 'ownerId', 'timestamp'
+        ])
+        && data.centerId is string && data.centerId.size() <= 128
+        && data.centerName is string && data.centerName.size() <= 240
+        && isOptStr(data, 'candidateName', 180)
+        && isOptStr(data, 'designName', 120)
+        && isOptStr(data, 'genderFilter', 40)
+        && isOptNum(data, 'slipsPerPage')
+        && data.voterCount is number
+        && data.mode in ['a4-print', 'png', 'pos-58mm', 'csv']
+        && data.ownerId is string && data.ownerId.size() <= 128
+        && data.timestamp == request.time;
+    }
+
+    function isValidSearchHistory(data) {
+      return data.keys().hasAll(['query', 'resultCount', 'ownerId', 'timestamp'])
+        && data.keys().hasOnly(['query', 'filtersSummary', 'resultCount', 'ownerId', 'timestamp'])
+        && data.query is string && data.query.size() <= 240
+        && isOptStr(data, 'filtersSummary', 400)
+        && data.resultCount is number
+        && data.ownerId is string && data.ownerId.size() <= 128
+        && data.timestamp == request.time;
+    }
+
+    // ============ COLLECTIONS ============
+
+    // 1. Global visibility & public search toggle (document id: app)
+    match /settings/{settingId} {
+      allow get: if isValidId(settingId) && settingId == 'app';
+      allow list: if isAdmin();
+      allow create: if isAdmin()
+        && isValidId(settingId)
+        && settingId == 'app'
+        && isValidSettings(incoming());
+      allow update: if isAdmin()
+        && isValidId(settingId)
+        && settingId == 'app'
+        && isValidSettings(incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'isPublicAccessEnabled',
+          'isPublicSearchEnabled',
+          'publicSearchTitle',
+          'publicSearchNote',
+          'updatedAt',
+          'updatedBy'
+        ]);
+      allow delete: if false;
+    }
+
+    // 2. Allowlisted Gmail accounts (RBAC — Chief Admin protected)
+    match /allowedEmails/{emailDocId} {
+      allow get: if isValidId(emailDocId) && (isAdmin() || (isVerified() && emailDocId == currentEmailKey()));
+      allow list: if isAdmin();
+      allow create: if isAdmin()
+        && isValidId(emailDocId)
+        && isValidAllowedEmail(incoming())
+        && incoming().createdAt == request.time
+        && emailDocId == emailKey(incoming().email)
+        && (isChiefAdmin() || incoming().role != 'admin');
+      allow update: if isAdmin()
+        && isValidId(emailDocId)
+        && isValidAllowedEmail(incoming())
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && existing().email.lower() != 'sebabd543@gmail.com'
+        && (isChiefAdmin() || (existing().role != 'admin' && incoming().role != 'admin'))
+        && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'note', 'addedBy', 'updatedAt']);
+      allow delete: if isAdmin()
+        && isValidId(emailDocId)
+        && existing().email.lower() != 'sebabd543@gmail.com'
+        && (isChiefAdmin() || existing().role != 'admin');
+    }
+
+    // 3. Polling Centers
+    match /centers/{centerId} {
+      allow get: if isValidId(centerId) && (isMember() || isPublicAccessOn());
+      allow list: if isMember() || isPublicAccessOn();
+      allow create: if isEditor()
+        && isValidId(centerId)
+        && isValidCenter(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if isValidId(centerId)
+        && isValidCenter(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && isEditor()
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'district', 'upazila', 'unionOrMunicipality', 'wardNo',
+          'voterArea', 'village', 'publishDate', 'listGender', 'status',
+          'notes', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(centerId);
+    }
+
+    // 4. Private full voter records (includes supporter & election-day status)
+    match /voters/{voterId} {
+      allow get: if isValidId(voterId) && isMember();
+      allow list: if isMember();
+      allow create: if isEditor()
+        && isValidId(voterId)
+        && isValidVoter(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time
+        && existsAfter(/databases/$(database)/documents/centers/$(incoming().centerId));
+      allow update: if isValidId(voterId)
+        && isValidVoter(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'centerId', 'serialNo', 'name', 'voterNo', 'fatherOrHusband',
+            'mother', 'occupation', 'dob', 'address', 'houseOrHolding',
+            'village', 'wardNo', 'unionOrMunicipality', 'upazila', 'district',
+            'gender', 'confidence', 'uncertainFields', 'rawNote',
+            'isBookmarked', 'isSupporter', 'hasVoted', 'householdKey',
+            'sourcePage', 'updatedAt'
+          ]))
+          || (isEditor() && incoming().diff(existing()).affectedKeys().hasOnly([
+            'isBookmarked', 'isSupporter', 'hasVoted', 'name', 'voterNo',
+            'serialNo', 'fatherOrHusband', 'mother', 'occupation', 'dob',
+            'address', 'village', 'wardNo', 'gender', 'rawNote', 'updatedAt'
+          ]))
+        );
+      allow delete: if isAdmin() && isValidId(voterId);
+    }
+
+    // 5. Public-safe voter projection (readable ONLY when public search is enabled)
+    match /publicVoters/{voterId} {
+      allow get: if isValidId(voterId) && (isMember() || isPublicSearchOn());
+      allow list: if isMember() || isPublicSearchOn();
+      allow create: if isEditor()
+        && isValidId(voterId)
+        && isValidPublicVoter(incoming());
+      allow update: if isEditor()
+        && isValidId(voterId)
+        && isValidPublicVoter(incoming())
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'centerId', 'centerName', 'serialNo', 'name', 'voterNo',
+          'fatherOrHusband', 'mother', 'dob', 'occupation', 'address',
+          'village', 'wardNo', 'unionOrMunicipality', 'upazila', 'district',
+          'gender', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(voterId);
+    }
+
+    // 6. Candidates
+    match /candidates/{candidateId} {
+      allow get: if isValidId(candidateId) && (isMember() || isPublicAccessOn());
+      allow list: if isMember() || isPublicAccessOn();
+      allow create: if isEditor()
+        && isValidId(candidateId)
+        && isValidCandidate(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if isEditor()
+        && isValidId(candidateId)
+        && isValidCandidate(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'designation', 'electionTitle', 'areaLabel',
+          'symbolId', 'symbolName', 'customSymbolDataUrl', 'photoDataUrl',
+          'slogan', 'phone', 'defaultDesignId', 'defaultThemeId', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(candidateId);
+    }
+
+    // 7. Custom Posters
+    match /posters/{posterId} {
+      allow get: if isValidId(posterId) && isMember();
+      allow list: if isMember();
+      allow create: if isEditor()
+        && isValidId(posterId)
+        && isValidPoster(incoming())
+        && incoming().ownerId == request.auth.uid
+        && incoming().createdAt == request.time;
+      allow update: if isEditor()
+        && isValidId(posterId)
+        && isValidPoster(incoming())
+        && incoming().ownerId == existing().ownerId
+        && incoming().createdAt == existing().createdAt
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'name', 'orientation', 'bgDataUrl', 'boxX', 'boxY',
+          'boxWidth', 'boxHeight', 'fontSize', 'textColor', 'bgColor',
+          'bgOpacity', 'borderRadius', 'showCenterLine', 'updatedAt'
+        ]);
+      allow delete: if isAdmin() && isValidId(posterId);
+    }
+
+    // 8. Print Logs
+    match /printLogs/{logId} {
+      allow get: if isValidId(logId) && isMember();
+      allow list: if isMember();
+      allow create: if isEditor()
+        && isValidId(logId)
+        && isValidPrintLog(incoming())
+        && incoming().ownerId == request.auth.uid;
+      allow update: if false;
+      allow delete: if isAdmin() && isValidId(logId);
+    }
+
+    // 9. Per-user Search History
+    match /searchHistory/{historyId} {
+      allow get: if isValidId(historyId) && isSignedIn() && (existing().ownerId == request.auth.uid || isAdmin());
+      allow list: if isSignedIn() && (resource.data.ownerId == request.auth.uid || isAdmin());
+      allow create: if isSignedIn()
+        && isValidId(historyId)
+        && isValidSearchHistory(incoming())
+        && incoming().ownerId == request.auth.uid;
+      allow update: if false;
+      allow delete: if isSignedIn() && isValidId(historyId) && (existing().ownerId == request.auth.uid || isAdmin());
+    }
+  }
+}

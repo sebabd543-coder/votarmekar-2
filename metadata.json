@@ -1,0 +1,6 @@
+{
+  "name": "ভোটার ই-স্লিপ ও OCR প্রো",
+  "description": "বাংলা ভোটার তালিকা PDF ও ছবি থেকে নির্ভুল ইউনিকোড বাংলা OCR, স্মার্ট সার্চ, পরিবার গ্রুপিং এবং ১৬টি লাইভ ডিজাইনসহ ৩০০ DPI A4 ভোটার ই-স্লিপ প্রিন্ট সিস্টেম।",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
