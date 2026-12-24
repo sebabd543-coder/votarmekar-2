@@ -39,6 +39,17 @@ import {
   generateId,
   normalizeUnicodeBn,
 } from '../lib/bengali';
+import {
+  applySpellDictToDraft,
+  extractDirectTextFromPdfRange,
+  loadSpellDict,
+  recognizeImageColumnsWithTesseract,
+  removeSpellDictEntry,
+  saveSpellDictEntry,
+  type SpellDictEntry,
+} from '../lib/ecPdfParser';
+
+type ReaderMode = 'auto' | 'direct-text' | 'tesseract' | 'gemini';
 
 interface OcrStudioViewProps {
   centers: PollingCenter[];
@@ -96,6 +107,13 @@ export const OcrStudioView: React.FC<OcrStudioViewProps> = ({
   const [filterUncertainOnly, setFilterUncertainOnly] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
 
+  // Reading engine & persistent spell dictionary
+  const [readerMode, setReaderMode] = useState<ReaderMode>('auto');
+  const [columnCount, setColumnCount] = useState<1 | 2 | 3>(3);
+  const [ocrStatusNote, setOcrStatusNote] = useState('');
+  const [directReadCount, setDirectReadCount] = useState(0);
+  const [spellDict, setSpellDict] = useState<SpellDictEntry[]>(() => loadSpellDict());
+
   const handleFilesSelected = async (fileList: FileList | null) => {
     if (!fileList || fileList.length === 0) return;
     const files = Array.from(fileList);
@@ -150,6 +168,7 @@ export const OcrStudioView: React.FC<OcrStudioViewProps> = ({
     for (let i = start; i <= end; i++) nums.push(i);
 
     setIsPreparing(true);
+    setOcrStatusNote('');
     try {
       const rendered = await renderPdfPages(pdfFile, nums, renderScale);
       const prepared: OcrPageItem[] = [];
@@ -172,6 +191,167 @@ export const OcrStudioView: React.FC<OcrStudioViewProps> = ({
       onNotify('PDF পৃষ্ঠা রেন্ডার করতে সমস্যা হয়েছে।', 'error');
     } finally {
       setIsPreparing(false);
+    }
+  };
+
+  /**
+   * Direct instant reading of digital EC PDFs (0 API calls, no OCR needed).
+   * In "auto" mode, scanned pages without embedded text automatically fall back
+   * to free browser-side Tesseract OCR.
+   */
+  const handleDirectReadPdf = async () => {
+    const pdfFile = sourceFiles.find(
+      (f) => f.type === 'application/pdf' || f.name.toLowerCase().endsWith('.pdf')
+    );
+    if (!pdfFile) {
+      onNotify('আগে একটি PDF ফাইল নির্বাচন করুন।', 'info');
+      return;
+    }
+
+    const start = Math.max(1, Math.min(rangeStart, pdfPageCount || 1));
+    const end = Math.max(start, Math.min(rangeEnd, pdfPageCount || start));
+    const nums: number[] = [];
+    for (let i = start; i <= end; i++) nums.push(i);
+
+    stopFlagRef.current = false;
+    setIsRunningOcr(true);
+    setDirectReadCount(0);
+    setOcrProgress({ done: 0, total: nums.length });
+    setOcrStatusNote('PDF এর ভেতরের বাংলা টেক্সট সরাসরি পড়া হচ্ছে (OCR ছাড়া, ০ API)...');
+
+    try {
+      const results = await extractDirectTextFromPdfRange(
+        pdfFile,
+        nums,
+        hintGender,
+        (cur, total, found) => {
+          setOcrProgress({ done: cur, total });
+          setOcrStatusNote(
+            `পৃষ্ঠা ${formatBnNumber(cur)}/${formatBnNumber(total)} সরাসরি পড়া হয়েছে — পাওয়া গেছে ${formatBnNumber(found)} জন`
+          );
+        }
+      );
+
+      const currentDict = loadSpellDict();
+      let directPages = 0;
+      const scannedNums: number[] = [];
+      const extractedAll: OcrDraftVoter[] = [];
+
+      // Auto-fill metadata from first matching page
+      for (const r of results) {
+        if (r.metadata.pollingCenter || r.metadata.district || r.metadata.village) {
+          setMeta((prev) => ({
+            district: prev.district || r.metadata.district || '',
+            upazila: prev.upazila || r.metadata.upazila || '',
+            unionOrMunicipality: prev.unionOrMunicipality || r.metadata.unionOrMunicipality || '',
+            wardNo: prev.wardNo || r.metadata.wardNo || '',
+            voterArea: prev.voterArea || r.metadata.voterArea || '',
+            village: prev.village || r.metadata.village || '',
+            pollingCenter: prev.pollingCenter || r.metadata.pollingCenter || '',
+            listGender:
+              prev.listGender !== 'অজানা' ? prev.listGender : r.metadata.listGender || 'অজানা',
+            publishDate: prev.publishDate || r.metadata.publishDate || '',
+            pageTitle: prev.pageTitle || r.metadata.pageTitle || '',
+            detectedPageNumber: prev.detectedPageNumber || r.metadata.detectedPageNumber || '',
+          }));
+          if (!newCenterName && (r.metadata.pollingCenter || r.metadata.voterArea || r.metadata.village)) {
+            setNewCenterName(r.metadata.pollingCenter || r.metadata.voterArea || r.metadata.village);
+          }
+        }
+
+        if (r.voters.length > 0) {
+          directPages++;
+          extractedAll.push(...r.voters.map((v) => applySpellDictToDraft(v, currentDict)));
+        } else {
+          scannedNums.push(r.pageNumber);
+        }
+      }
+
+      setDirectReadCount(directPages);
+
+      // Build/ensure pages list exists (render thumbnail only if needed for fallback or preview)
+      const neededThumbs =
+        readerMode === 'auto' && scannedNums.length > 0
+          ? scannedNums
+          : nums.slice(0, Math.min(nums.length, 3));
+      const renderedMap = new Map<number, string>();
+      if (neededThumbs.length > 0) {
+        setOcrStatusNote('প্রিভিউ/স্ক্যান পৃষ্ঠা প্রস্তুত করা হচ্ছে...');
+        const thumbScale = readerMode === 'auto' && scannedNums.length > 0 ? 3.0 : 1.5;
+        const rendered = await renderPdfPages(pdfFile, neededThumbs, thumbScale);
+        rendered.forEach((item) => renderedMap.set(item.pageNumber, item.dataUrl));
+      }
+
+      const nextPages: OcrPageItem[] = results.map((r) => {
+        const url = renderedMap.get(r.pageNumber) || '';
+        return {
+          pageNumber: r.pageNumber,
+          sourceName: pdfFile.name,
+          rawCanvasUrl: url,
+          processedDataUrl: url,
+          status: r.voters.length > 0 ? 'done' : 'idle',
+          voterCount: r.voters.length,
+          warnings:
+            r.voters.length === 0
+              ? ['এই পৃষ্ঠায় সরাসরি টেক্সট পাওয়া যায়নি (স্ক্যান করা ছবি হতে পারে)।']
+              : [],
+          metadata: r.metadata,
+        };
+      });
+
+      setPages(nextPages);
+      setActivePageIndex(0);
+      setDraftVoters(extractedAll);
+
+      // Auto fallback to offline Tesseract OCR only for scanned pages
+      if (readerMode === 'auto' && scannedNums.length > 0 && !stopFlagRef.current) {
+        const fallbackAdded: OcrDraftVoter[] = [];
+        for (const pNum of scannedNums) {
+          if (stopFlagRef.current) break;
+          const imgUrl = renderedMap.get(pNum);
+          if (!imgUrl) continue;
+          const parsed = await recognizeImageColumnsWithTesseract(
+            imgUrl,
+            columnCount,
+            pNum,
+            hintGender,
+            (msg) => setOcrStatusNote(msg)
+          );
+          const cleaned = parsed.map((v) => applySpellDictToDraft(v, currentDict));
+          fallbackAdded.push(...cleaned);
+          setPages((prev) =>
+            prev.map((p) =>
+              p.pageNumber === pNum
+                ? { ...p, status: 'done', voterCount: cleaned.length, warnings: [] }
+                : p
+            )
+          );
+        }
+        if (fallbackAdded.length > 0) {
+          setDraftVoters((prev) =>
+            [...prev, ...fallbackAdded].sort((a, b) => a.pageNumber - b.pageNumber)
+          );
+        }
+        onNotify(
+          `${formatBnNumber(directPages)}টি পৃষ্ঠা OCR ছাড়া সরাসরি এবং ${formatBnNumber(scannedNums.length)}টি স্ক্যান পৃষ্ঠা অফলাইন OCR-এ পড়া হয়েছে (০ API কল)।`,
+          'success'
+        );
+      } else if (extractedAll.length > 0) {
+        onNotify(
+          `OCR ছাড়াই ${formatBnNumber(directPages)}টি পৃষ্ঠা থেকে ${formatBnNumber(extractedAll.length)} জন ভোটার পাওয়া গেছে (০ API কল)!`,
+          'success'
+        );
+      } else {
+        onNotify(
+          'এই PDF-এ সরাসরি বাংলা টেক্সট নেই (স্ক্যান করা ছবি)। এখন “ফ্রি অফলাইন OCR” বা “AI Vision OCR” বেছে নিন।',
+          'info'
+        );
+      }
+    } catch {
+      onNotify('সরাসরি PDF টেক্সট পড়তে সমস্যা হয়েছে। OCR মোড চেষ্টা করুন।', 'error');
+    } finally {
+      setIsRunningOcr(false);
+      setOcrStatusNote('');
     }
   };
 
@@ -205,6 +385,31 @@ export const OcrStudioView: React.FC<OcrStudioViewProps> = ({
       );
 
       try {
+        // Offline free Tesseract OCR (0 API calls)
+        if (readerMode === 'tesseract') {
+          const parsed = await recognizeImageColumnsWithTesseract(
+            page.rawCanvasUrl || page.processedDataUrl,
+            columnCount,
+            page.pageNumber,
+            hintGender,
+            (msg) => setOcrStatusNote(msg)
+          );
+          const currentDict = loadSpellDict();
+          const cleaned = parsed.map((v) => applySpellDictToDraft(v, currentDict));
+          setDraftVoters((prev) => {
+            const others = prev.filter((d) => d.pageNumber !== page.pageNumber);
+            return [...others, ...cleaned].sort((a, b) => a.pageNumber - b.pageNumber);
+          });
+          setPages((prev) =>
+            prev.map((p, i) =>
+              i === pageIdx
+                ? { ...p, status: 'done', voterCount: cleaned.length, warnings: [] }
+                : p
+            )
+          );
+          return true;
+        }
+
         const hintArea = [meta.upazila, meta.unionOrMunicipality, meta.pollingCenter]
           .filter(Boolean)
           .join(', ');
@@ -228,27 +433,32 @@ export const OcrStudioView: React.FC<OcrStudioViewProps> = ({
         }
 
         const pageMeta = payload.metadata as OcrPageMetadata;
+        const currentDict = loadSpellDict();
         const extracted: OcrDraftVoter[] = (payload.voters || []).map(
-          (v: Record<string, unknown>) => ({
-            id: generateId('dv'),
-            serialNo: String(v.serialNo || ''),
-            name: String(v.name || ''),
-            voterNo: String(v.voterNo || ''),
-            fatherOrHusband: String(v.fatherOrHusband || ''),
-            mother: String(v.mother || ''),
-            occupation: String(v.occupation || ''),
-            dob: String(v.dob || ''),
-            address: String(v.address || ''),
-            houseOrHolding: String(v.houseOrHolding || ''),
-            gender: (v.gender as OcrDraftVoter['gender']) ||
-              (hintGender !== 'অজানা' ? hintGender : 'অজানা'),
-            confidence: typeof v.confidence === 'number' ? v.confidence : 0.9,
-            uncertainFields: Array.isArray(v.uncertainFields)
-              ? v.uncertainFields.map(String)
-              : [],
-            rawNote: String(v.rawNote || ''),
-            pageNumber: page.pageNumber,
-          })
+          (v: Record<string, unknown>) =>
+            applySpellDictToDraft(
+              {
+                id: generateId('dv'),
+                serialNo: String(v.serialNo || ''),
+                name: String(v.name || ''),
+                voterNo: String(v.voterNo || ''),
+                fatherOrHusband: String(v.fatherOrHusband || ''),
+                mother: String(v.mother || ''),
+                occupation: String(v.occupation || ''),
+                dob: String(v.dob || ''),
+                address: String(v.address || ''),
+                houseOrHolding: String(v.houseOrHolding || ''),
+                gender: (v.gender as OcrDraftVoter['gender']) ||
+                  (hintGender !== 'অজানা' ? hintGender : 'অজানা'),
+                confidence: typeof v.confidence === 'number' ? v.confidence : 0.9,
+                uncertainFields: Array.isArray(v.uncertainFields)
+                  ? v.uncertainFields.map(String)
+                  : [],
+                rawNote: String(v.rawNote || ''),
+                pageNumber: page.pageNumber,
+              },
+              currentDict
+            )
         );
 
         // Auto-fill empty metadata fields from page header
@@ -302,7 +512,7 @@ export const OcrStudioView: React.FC<OcrStudioViewProps> = ({
         return false;
       }
     },
-    [pages, meta, hintGender, newCenterName, onNotify]
+    [pages, meta, hintGender, newCenterName, readerMode, columnCount, onNotify]
   );
 
   const handleStartBatchOcr = async () => {
@@ -408,8 +618,8 @@ export const OcrStudioView: React.FC<OcrStudioViewProps> = ({
   const handleBulkReplace = () => {
     if (!findText.trim()) return;
     let count = 0;
-    const f = findText;
-    const r = replaceText;
+    const f = findText.trim().normalize('NFC');
+    const r = replaceText.trim().normalize('NFC');
     const rep = (s: string) => {
       if (s.includes(f)) {
         count++;
@@ -427,7 +637,12 @@ export const OcrStudioView: React.FC<OcrStudioViewProps> = ({
         address: rep(v.address),
       }))
     );
-    onNotify(`${formatBnNumber(count)}টি স্থানে "${f}" → "${r}" পরিবর্তন করা হয়েছে।`, 'success');
+    const updatedDict = saveSpellDictEntry(f, r);
+    setSpellDict(updatedDict);
+    onNotify(
+      `${formatBnNumber(count)}টি স্থানে "${f}" → "${r}" বদলানো হয়েছে এবং ভবিষ্যতের জন্য সংরক্ষিত হয়েছে।`,
+      'success'
+    );
   };
 
   const updateDraftField = (
@@ -664,14 +879,56 @@ export const OcrStudioView: React.FC<OcrStudioViewProps> = ({
                 <option value="মহিলা">মহিলা তালিকা</option>
               </select>
             </div>
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600 mb-1">পড়ার পদ্ধতি (API সাশ্রয়)</label>
+              <select
+                value={readerMode}
+                onChange={(e) => setReaderMode(e.target.value as ReaderMode)}
+                className="rounded-lg border border-emerald-300 px-2.5 py-1.5 text-sm bg-emerald-50 font-semibold text-emerald-950"
+              >
+                <option value="auto">স্মার্ট অটো (আগে সরাসরি PDF টেক্সট, ০ API)</option>
+                <option value="direct-text">সরাসরি PDF টেক্সট (OCR ছাড়া, ০ API)</option>
+                <option value="tesseract">ফ্রি অফলাইন OCR (Tesseract, ০ API)</option>
+                <option value="gemini">AI Vision OCR (Gemini প্রো)</option>
+              </select>
+            </div>
+            <div>
+              <label className="block text-[11px] font-semibold text-slate-600 mb-1">কলাম সংখ্যা</label>
+              <select
+                value={columnCount}
+                onChange={(e) => setColumnCount(Number(e.target.value) as 1 | 2 | 3)}
+                className="rounded-lg border border-slate-300 px-2.5 py-1.5 text-sm bg-white"
+              >
+                <option value={3}>৩ কলাম (EC তালিকা)</option>
+                <option value={2}>২ কলাম</option>
+                <option value={1}>১ কলাম</option>
+              </select>
+            </div>
+            {(readerMode === 'auto' || readerMode === 'direct-text') && (
+              <button
+                type="button"
+                disabled={isRunningOcr || isPreparing}
+                onClick={handleDirectReadPdf}
+                className="rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white px-4 py-1.5 text-sm font-semibold cursor-pointer disabled:opacity-50 whitespace-nowrap"
+              >
+                {isRunningOcr ? 'পড়া হচ্ছে...' : 'OCR ছাড়াই দ্রুত পড়ুন'}
+              </button>
+            )}
             <button
               type="button"
-              disabled={isPreparing}
+              disabled={isPreparing || isRunningOcr}
               onClick={handlePreparePdfPages}
               className="rounded-lg bg-slate-900 hover:bg-slate-800 text-white px-4 py-1.5 text-sm font-semibold cursor-pointer disabled:opacity-50 whitespace-nowrap"
             >
-              {isPreparing ? 'লোড হচ্ছে...' : 'পৃষ্ঠা লোড করুন'}
+              {isPreparing ? 'লোড হচ্ছে...' : 'ছবি হিসেবে লোড করুন'}
             </button>
+          </div>
+        )}
+
+        {ocrStatusNote && (
+          <div className="mt-3 rounded-lg bg-emerald-50 border border-emerald-200 px-3 py-2 text-xs font-semibold text-emerald-900 flex items-center gap-2">
+            <Loader2 className="w-3.5 h-3.5 animate-spin shrink-0" />
+            <span>{ocrStatusNote}</span>
           </div>
         )}
 
@@ -790,7 +1047,11 @@ export const OcrStudioView: React.FC<OcrStudioViewProps> = ({
                   className="inline-flex items-center gap-2 rounded-lg bg-emerald-700 hover:bg-emerald-800 text-white px-4 py-2 text-sm font-semibold cursor-pointer whitespace-nowrap"
                 >
                   <Play className="w-4 h-4" />
-                  সব পৃষ্ঠার বাংলা OCR শুরু করুন
+                  {readerMode === 'tesseract'
+                    ? 'অফলাইন OCR শুরু করুন (০ API)'
+                    : readerMode === 'gemini'
+                      ? 'AI Vision OCR শুরু করুন'
+                      : 'সব পৃষ্ঠার পড়া / OCR শুরু করুন'}
                 </button>
               ) : (
                 <button
@@ -803,6 +1064,12 @@ export const OcrStudioView: React.FC<OcrStudioViewProps> = ({
                   <Pause className="w-4 h-4" />
                   বিরতি দিন ({formatBnNumber(ocrProgress.done)}/{formatBnNumber(ocrProgress.total)})
                 </button>
+              )}
+
+              {directReadCount > 0 && (
+                <span className="text-[11px] font-bold text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-lg px-2.5 py-1.5">
+                  সরাসরি পড়া: {formatBnNumber(directReadCount)} পৃষ্ঠা (০ API)
+                </span>
               )}
 
               <button
@@ -856,28 +1123,51 @@ export const OcrStudioView: React.FC<OcrStudioViewProps> = ({
           )}
 
           {showFindReplace && (
-            <div className="pt-3 border-t border-slate-200 flex flex-wrap items-center gap-2">
-              <input
-                type="text"
-                value={findText}
-                onChange={(e) => setFindText(e.target.value)}
-                placeholder="ভুল বানান লিখুন..."
-                className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs"
-              />
-              <input
-                type="text"
-                value={replaceText}
-                onChange={(e) => setReplaceText(e.target.value)}
-                placeholder="সঠিক বানান লিখুন..."
-                className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs"
-              />
-              <button
-                type="button"
-                onClick={handleBulkReplace}
-                className="rounded-lg bg-slate-900 text-white px-3 py-1.5 text-xs font-semibold cursor-pointer"
-              >
-                সবগুলো বদলান
-              </button>
+            <div className="pt-3 border-t border-slate-200 space-y-2.5">
+              <div className="flex flex-wrap items-center gap-2">
+                <input
+                  type="text"
+                  value={findText}
+                  onChange={(e) => setFindText(e.target.value)}
+                  placeholder="ভুল বানান লিখুন..."
+                  className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs"
+                />
+                <input
+                  type="text"
+                  value={replaceText}
+                  onChange={(e) => setReplaceText(e.target.value)}
+                  placeholder="সঠিক বানান লিখুন..."
+                  className="rounded-lg border border-slate-300 px-3 py-1.5 text-xs"
+                />
+                <button
+                  type="button"
+                  onClick={handleBulkReplace}
+                  className="rounded-lg bg-slate-900 text-white px-3 py-1.5 text-xs font-semibold cursor-pointer"
+                >
+                  সবগুলো বদলান ও সেভ রাখুন
+                </button>
+              </div>
+              {spellDict.length > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                  <span className="text-slate-500 font-semibold">সংরক্ষিত বানান নিয়ম:</span>
+                  {spellDict.map(([bad, good]) => (
+                    <span
+                      key={bad}
+                      className="inline-flex items-center gap-1 rounded-md bg-slate-100 border border-slate-200 px-2 py-0.5 text-slate-700"
+                    >
+                      <span>{bad} → {good}</span>
+                      <button
+                        type="button"
+                        onClick={() => setSpellDict(removeSpellDictEntry(bad))}
+                        className="text-slate-400 hover:text-red-600 cursor-pointer font-bold"
+                        title="মুছে ফেলুন"
+                      >
+                        ×
+                      </button>
+                    </span>
+                  ))}
+                </div>
+              )}
             </div>
           )}
 
@@ -951,13 +1241,17 @@ export const OcrStudioView: React.FC<OcrStudioViewProps> = ({
               </div>
             </div>
             <div className="overflow-auto max-h-[620px] bg-slate-100 p-2">
-              {activePage && (
+              {activePage?.processedDataUrl ? (
                 <img
                   src={activePage.processedDataUrl}
                   alt={`পৃষ্ঠা ${activePage.pageNumber}`}
                   style={{ width: `${zoom * 100}%`, maxWidth: 'none' }}
                   className="rounded border border-slate-300 bg-white"
                 />
+              ) : (
+                <div className="py-20 px-4 text-center text-xs text-slate-500">
+                  এই পৃষ্ঠাটি দ্রুত সরাসরি টেক্সট মোডে পড়া হয়েছে। মূল ছবির প্রিভিউ দেখতে উপরের <strong>“ছবি হিসেবে লোড করুন”</strong> বাটন চাপুন।
+                </div>
               )}
             </div>
             {activePage?.errorMessage && (

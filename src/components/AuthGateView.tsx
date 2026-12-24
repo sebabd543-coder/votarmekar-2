@@ -10,6 +10,7 @@ import {
 } from 'firebase/auth';
 import {
   AlertTriangle,
+  Database,
   KeyRound,
   Lock,
   LogOut,
@@ -31,6 +32,7 @@ interface AuthGateViewProps {
   isPublicSearchEnabled: boolean;
   publicSearchTitle: string;
   onOpenPublicSearch: () => void;
+  onEnterLocalMode: () => void;
   onNotify: (msg: string, type?: 'success' | 'error' | 'info') => void;
 }
 
@@ -39,6 +41,7 @@ export const AuthGateView: React.FC<AuthGateViewProps> = ({
   isPublicSearchEnabled,
   publicSearchTitle,
   onOpenPublicSearch,
+  onEnterLocalMode,
   onNotify,
 }) => {
   const [mode, setMode] = useState<'login' | 'signup' | 'reset'>('login');
@@ -296,9 +299,23 @@ export const AuthGateView: React.FC<AuthGateViewProps> = ({
             </div>
           )}
 
+          <div className="pt-3 border-t border-slate-200 space-y-2">
+            <button
+              type="button"
+              onClick={onEnterLocalMode}
+              className="w-full inline-flex items-center justify-center gap-2 rounded-xl bg-slate-100 hover:bg-slate-200 border border-slate-300 text-slate-900 py-2.5 text-xs font-bold cursor-pointer transition"
+            >
+              <Database className="w-4 h-4 text-emerald-700" />
+              ফায়ারবেস ছাড়া অফলাইন / লোকাল মোডে চালান
+            </button>
+            <p className="text-[10.5px] text-center text-slate-500">
+              লোকাল মোডে সব ভোটার তথ্য শুধু আপনার ডিভাইসের ব্রাউজারে (IndexedDB) সেভ থাকে।
+            </p>
+          </div>
+
           <div className="text-[11px] text-center text-slate-400 flex items-center justify-center gap-1 pt-1">
             <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" />
-            শুধুমাত্র অনুমোদিত এডমিন জিমেইল দ্বারা সুরক্ষিত
+            ক্লাউড ডেটা শুধুমাত্র অনুমোদিত এডমিন জিমেইল দ্বারা সুরক্ষিত
           </div>
         </div>
       </div>

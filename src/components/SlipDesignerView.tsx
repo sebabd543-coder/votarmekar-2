@@ -28,6 +28,7 @@ import {
 import { VoterSlipCard } from './VoterSlipCard';
 import { formatBnNumber, generateId } from '../lib/bengali';
 import { readImageFileAsDataUrl } from '../lib/pdfRenderer';
+import { groupVotersByHousehold } from '../lib/ecPdfParser';
 
 interface DesignGalleryProps {
   selectedDesignId: SlipDesignId;
@@ -534,7 +535,8 @@ export const BatchPrintView: React.FC<BatchPrintViewProps> = ({
 }) => {
   const [centerFilter, setCenterFilter] = useState<string>('all');
   const [genderFilter, setGenderFilter] = useState<'all' | 'পুরুষ' | 'মহিলা'>('all');
-  const [slipsPerPage, setSlipsPerPage] = useState<2 | 4 | 6 | 8>(6);
+  const [sortOrder, setSortOrder] = useState<'serial' | 'house'>('serial');
+  const [slipsPerPage, setSlipsPerPage] = useState<2 | 4 | 6 | 8 | 9>(6);
   const [bwMode, setBwMode] = useState(false);
   const [useCustomPosterId, setUseCustomPosterId] = useState<string>('');
   const [maxPreviewPages, setMaxPreviewPages] = useState(5);
@@ -550,6 +552,20 @@ export const BatchPrintView: React.FC<BatchPrintViewProps> = ({
     });
   }, [voters, centerFilter, genderFilter]);
 
+  const householdGroups = useMemo(() => {
+    if (sortOrder !== 'house') return [];
+    return groupVotersByHousehold(filteredVoters);
+  }, [filteredVoters, sortOrder]);
+
+  const orderedEntries = useMemo(() => {
+    if (sortOrder === 'house') {
+      return householdGroups.flatMap((g) =>
+        g.members.map((voter) => ({ voter, houseNo: g.houseNumber }))
+      );
+    }
+    return filteredVoters.map((voter) => ({ voter, houseNo: 0 }));
+  }, [filteredVoters, householdGroups, sortOrder]);
+
   const centerMap = useMemo(() => {
     const m = new Map<string, string>();
     centers.forEach((c) => m.set(c.id, c.name));
@@ -557,21 +573,23 @@ export const BatchPrintView: React.FC<BatchPrintViewProps> = ({
   }, [centers]);
 
   const pages = useMemo(() => {
-    const chunks: VoterRecord[][] = [];
-    for (let i = 0; i < filteredVoters.length; i += slipsPerPage) {
-      chunks.push(filteredVoters.slice(i, i + slipsPerPage));
+    const chunks: Array<Array<{ voter: VoterRecord; houseNo: number }>> = [];
+    for (let i = 0; i < orderedEntries.length; i += slipsPerPage) {
+      chunks.push(orderedEntries.slice(i, i + slipsPerPage));
     }
     return chunks;
-  }, [filteredVoters, slipsPerPage]);
+  }, [orderedEntries, slipsPerPage]);
 
   const gridClass =
     slipsPerPage === 2
       ? 'grid-cols-1 gap-4'
-      : slipsPerPage === 4
-        ? 'grid-cols-2 gap-3'
-        : slipsPerPage === 6
-          ? 'grid-cols-2 gap-2.5'
-          : 'grid-cols-2 gap-2';
+      : slipsPerPage === 9
+        ? 'grid-cols-3 gap-1.5'
+        : slipsPerPage === 4
+          ? 'grid-cols-2 gap-3'
+          : slipsPerPage === 6
+            ? 'grid-cols-2 gap-2.5'
+            : 'grid-cols-2 gap-2';
 
   const handlePrint = () => {
     const centerName =
@@ -607,7 +625,7 @@ export const BatchPrintView: React.FC<BatchPrintViewProps> = ({
           </button>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3">
           <div>
             <label className="block text-[11px] font-semibold text-slate-600 mb-1">ভোটকেন্দ্র</label>
             <select
@@ -619,6 +637,18 @@ export const BatchPrintView: React.FC<BatchPrintViewProps> = ({
               {centers.map((c) => (
                 <option key={c.id} value={c.id}>{c.name}</option>
               ))}
+            </select>
+          </div>
+
+          <div>
+            <label className="block text-[11px] font-semibold text-slate-600 mb-1">সাজানোর ক্রম</label>
+            <select
+              value={sortOrder}
+              onChange={(e) => setSortOrder(e.target.value as 'serial' | 'house')}
+              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white"
+            >
+              <option value="serial">ক্রমিক অনুযায়ী</option>
+              <option value="house">বাড়ি অনুযায়ী (তালিকাসহ)</option>
             </select>
           </div>
 
@@ -639,13 +669,14 @@ export const BatchPrintView: React.FC<BatchPrintViewProps> = ({
             <label className="block text-[11px] font-semibold text-slate-600 mb-1">প্রতি A4 পেজে স্লিপ</label>
             <select
               value={slipsPerPage}
-              onChange={(e) => setSlipsPerPage(Number(e.target.value) as 2 | 4 | 6 | 8)}
+              onChange={(e) => setSlipsPerPage(Number(e.target.value) as 2 | 4 | 6 | 8 | 9)}
               className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm bg-white"
             >
               <option value={2}>২টি স্লিপ (বড়)</option>
               <option value={4}>৪টি স্লিপ (প্রিমিয়াম)</option>
               <option value={6}>৬টি স্লিপ (জনপ্রিয়)</option>
               <option value={8}>৮টি স্লিপ (সাশ্রয়ী)</option>
+              <option value={9}>৯টি স্লিপ (৩×৩ গ্রিড)</option>
             </select>
           </div>
 
@@ -726,6 +757,50 @@ export const BatchPrintView: React.FC<BatchPrintViewProps> = ({
         </div>
       ) : (
         <div className="space-y-6">
+          {/* Printable Household Checklist Summary when sorted by house */}
+          {sortOrder === 'house' && householdGroups.length > 0 && (
+            <div className="print-page bg-white border border-slate-300 shadow-sm mx-auto p-4 max-w-[210mm]">
+              <div className="mb-3 pb-2 border-b border-slate-300 flex items-center justify-between">
+                <h3 className="text-sm font-extrabold text-slate-900">
+                  বাড়িভিত্তিক ভোটার স্লিপ বিতরণ তালিকা ({formatBnNumber(householdGroups.length)}টি বাড়ি)
+                </h3>
+                <span className="text-xs text-slate-600">
+                  মোট ভোটার: {formatBnNumber(filteredVoters.length)} জন
+                </span>
+              </div>
+              <table className="w-full border-collapse text-xs">
+                <thead>
+                  <tr className="bg-slate-100">
+                    <th className="border border-slate-300 px-2 py-1.5 text-left w-14">বাড়ি</th>
+                    <th className="border border-slate-300 px-2 py-1.5 text-left">ঠিকানা / বাড়ি</th>
+                    <th className="border border-slate-300 px-2 py-1.5 text-left">ভোটার (ক্রমিক - নাম)</th>
+                    <th className="border border-slate-300 px-2 py-1.5 text-center w-12">জন</th>
+                    <th className="border border-slate-300 px-2 py-1.5 text-left w-28">দেওয়া হয়েছে</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {householdGroups.map((g) => (
+                    <tr key={g.houseNumber} className="break-inside-avoid">
+                      <td className="border border-slate-300 px-2 py-1.5 font-bold tabular-nums">
+                        {formatBnNumber(g.houseNumber)}
+                      </td>
+                      <td className="border border-slate-300 px-2 py-1.5">{g.label}</td>
+                      <td className="border border-slate-300 px-2 py-1.5 leading-relaxed">
+                        {g.members.map((m) => `${m.serialNo || '-'} - ${m.name}`).join(', ')}
+                      </td>
+                      <td className="border border-slate-300 px-2 py-1.5 text-center tabular-nums font-semibold">
+                        {formatBnNumber(g.members.length)}
+                      </td>
+                      <td className="border border-slate-300 px-2 py-1.5 text-sm tracking-widest">
+                        {'☐ '.repeat(Math.min(g.members.length, 6))}
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+
           {pages.map((chunk, pageIdx) => {
             const showOnScreen = pageIdx < maxPreviewPages;
             return (
@@ -736,13 +811,18 @@ export const BatchPrintView: React.FC<BatchPrintViewProps> = ({
                 }`}
               >
                 <div className={`grid ${gridClass}`}>
-                  {chunk.map((voter) => {
+                  {chunk.map(({ voter, houseNo }) => {
                     const ctrName = centerMap.get(voter.centerId);
                     return (
                       <div
                         key={voter.id}
-                        className="border border-dashed border-slate-400 p-1 rounded-sm"
+                        className="border border-dashed border-slate-400 p-1 rounded-sm relative"
                       >
+                        {houseNo > 0 && (
+                          <div className="text-[10px] font-bold text-emerald-900 bg-emerald-50 border-b border-emerald-200 px-1.5 py-0.5 mb-0.5">
+                            বাড়ি {formatBnNumber(houseNo)}
+                          </div>
+                        )}
                         {activePoster ? (
                           <div
                             className={`relative overflow-hidden w-full ${

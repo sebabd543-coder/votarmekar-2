@@ -110,6 +110,13 @@ export default function App() {
   const [role, setRole] = useState<UserRole>('none');
   const [settings, setSettings] = useState<AppSettingsData>(DEFAULT_APP_SETTINGS);
   const [publicSearchMode, setPublicSearchMode] = useState(false);
+  const [localMode, setLocalMode] = useState<boolean>(() => {
+    try {
+      return localStorage.getItem('vsm_local_mode') === '1';
+    } catch {
+      return false;
+    }
+  });
   const [dataLoading, setDataLoading] = useState(false);
 
   const [activeView, setActiveView] = useState<ViewId>('dashboard');
@@ -143,8 +150,8 @@ export default function App() {
     }, 4500);
   }, []);
 
-  const canAccessWorkspace = role !== 'none';
-  const canEditCloud = role === 'chief-admin' || role === 'admin' || role === 'editor';
+  const canAccessWorkspace = role !== 'none' || localMode;
+  const canEditCloud = !localMode && (role === 'chief-admin' || role === 'admin' || role === 'editor');
   const isAdmin = role === 'chief-admin' || role === 'admin';
 
   // Boot connection check & auth listener
@@ -187,7 +194,7 @@ export default function App() {
   const reloadData = useCallback(async () => {
     setDataLoading(true);
     try {
-      if (user && canAccessWorkspace) {
+      if (!localMode && user && canAccessWorkspace) {
         const cloud = await loadCloudWorkspace(user.uid);
         setCenters(cloud.centers);
         setVoters(cloud.voters);
@@ -215,15 +222,15 @@ export default function App() {
     } finally {
       setDataLoading(false);
     }
-  }, [user, canAccessWorkspace, activeCandidateId, notify]);
+  }, [localMode, user, canAccessWorkspace, activeCandidateId, notify]);
 
   useEffect(() => {
     if (!authReady) return;
-    if (user && canAccessWorkspace) {
+    if (localMode || (user && canAccessWorkspace)) {
       reloadData();
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [authReady, user?.uid, canAccessWorkspace]);
+  }, [authReady, localMode, user?.uid, canAccessWorkspace]);
 
   const activeCandidate = useMemo(
     () => candidates.find((c) => c.id === activeCandidateId) || candidates[0] || null,
@@ -476,7 +483,33 @@ export default function App() {
     setCenters([]);
   };
 
+  const handleEnterLocalMode = () => {
+    try {
+      localStorage.setItem('vsm_local_mode', '1');
+    } catch {
+      // ignore storage errors
+    }
+    setLocalMode(true);
+    setPublicSearchMode(false);
+    setActiveView('dashboard');
+    notify('অফলাইন / লোকাল মোড চালু হয়েছে (সব তথ্য ব্রাউজারের IndexedDB-তে সেভ হবে)।', 'success');
+  };
+
+  const handleExitLocalMode = () => {
+    try {
+      localStorage.removeItem('vsm_local_mode');
+    } catch {
+      // ignore storage errors
+    }
+    setLocalMode(false);
+    setActiveView('dashboard');
+  };
+
   const handleSignOut = async () => {
+    if (localMode) {
+      handleExitLocalMode();
+      return;
+    }
     await signOut(auth);
     setPublicSearchMode(false);
     setActiveView('dashboard');
@@ -520,6 +553,7 @@ export default function App() {
           isPublicSearchEnabled={settings.isPublicSearchEnabled}
           publicSearchTitle={settings.publicSearchTitle}
           onOpenPublicSearch={() => setPublicSearchMode(true)}
+          onEnterLocalMode={handleEnterLocalMode}
           onNotify={notify}
         />
         {toast && (
@@ -564,7 +598,7 @@ export default function App() {
                 ভোটার ই-স্লিপ প্রো
               </div>
               <div className="text-[10.5px] text-emerald-300/90 truncate">
-                ফায়ারবেস ক্লাউড সংযুক্ত
+                {localMode ? 'অফলাইন লোকাল মোড (IndexedDB)' : 'ফায়ারবেস ক্লাউড সংযুক্ত'}
               </div>
             </div>
           </div>
@@ -667,13 +701,14 @@ export default function App() {
             <span>মোট ভোটার: {formatBnNumber(voters.length)}</span>
             <span>কেন্দ্র: {formatBnNumber(centers.length)}</span>
           </div>
-          {user && (
+          {(user || localMode) && (
             <button
               type="button"
               onClick={handleSignOut}
               className="w-full flex items-center justify-center gap-1.5 rounded-lg bg-emerald-950 hover:bg-emerald-900 border border-emerald-800 py-1.5 text-emerald-200 font-semibold cursor-pointer"
             >
-              <LogOut className="w-3.5 h-3.5" /> লগআউট
+              <LogOut className="w-3.5 h-3.5" />
+              {localMode ? 'ফায়ারবেস লগইনে ফিরুন' : 'লগআউট'}
             </button>
           )}
         </div>
@@ -703,8 +738,9 @@ export default function App() {
                 {currentNav.label}
               </h1>
               <p className="text-[11px] text-slate-500 truncate">
-                {user?.email ? `${user.email} • ` : ''}
-                {settings.isPublicSearchEnabled ? 'পাবলিক সার্চ চালু' : 'পাবলিক বন্ধ'}
+                {localMode
+                  ? 'লোকাল মোড (ফায়ারবেস বন্ধ)'
+                  : `${user?.email ? `${user.email} • ` : ''}${settings.isPublicSearchEnabled ? 'পাবলিক সার্চ চালু' : 'পাবলিক বন্ধ'}`}
               </p>
             </div>
           </div>
@@ -879,6 +915,39 @@ export default function App() {
               onSaveVotersToCenter={handleSaveVotersToCenter}
               onNotify={notify}
             />
+          )}
+
+          {activeView === 'admin' && !user && (
+            <div className="bg-white border border-slate-200 rounded-2xl p-8 text-center space-y-4 max-w-xl mx-auto mt-6">
+              <div className="w-12 h-12 mx-auto rounded-2xl bg-emerald-50 text-emerald-700 flex items-center justify-center">
+                <ShieldCheck className="w-6 h-6" />
+              </div>
+              <h2 className="text-lg font-extrabold text-slate-900">
+                আপনি বর্তমানে অফলাইন / লোকাল মোডে আছেন
+              </h2>
+              <p className="text-sm text-slate-600 leading-relaxed">
+                সব ভোটার তালিকা, প্রার্থী ও ডিজাইন এখন আপনার ব্রাউজারের <strong>IndexedDB</strong>-তে সংরক্ষিত হচ্ছে (ফায়ারবেস ছাড়াই)। ক্লাউড ব্যাকআপ, জিমেইল পারমিশন বা পাবলিক সার্চ নিয়ন্ত্রণ করতে চাইলে নিচের বোতামে ক্লিক করে ফায়ারবেসে লগইন করুন।
+              </p>
+              <div className="flex items-center justify-center gap-3 flex-wrap pt-2">
+                <button
+                  type="button"
+                  onClick={handleExitLocalMode}
+                  className="rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white px-5 py-2.5 text-sm font-bold cursor-pointer"
+                >
+                  ফায়ারবেস লগইনে যান
+                </button>
+                <button
+                  type="button"
+                  onClick={async () => {
+                    await handleAllVotersDeleted();
+                    notify('লোকাল ব্রাউজারের সব ভোটার তালিকা মুছে ফেলা হয়েছে।', 'success');
+                  }}
+                  className="rounded-xl border border-red-300 bg-red-50 hover:bg-red-100 text-red-700 px-5 py-2.5 text-sm font-bold cursor-pointer"
+                >
+                  লোকাল সব ভোটার মুছুন
+                </button>
+              </div>
+            </div>
           )}
 
           {activeView === 'admin' && user && (

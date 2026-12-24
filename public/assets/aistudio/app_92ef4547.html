@@ -1,0 +1,106 @@
+<!doctype html><html lang="bn"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>স্মার্ট ভোটার স্লিপ</title>
+<style>
+:root{--g:#075e45;--r:#b51f30;--bg:#eef6f2}*{box-sizing:border-box}body{margin:0;font-family:'Noto Sans Bengali','Hind Siliguri',sans-serif;background:var(--bg);color:#10231c}
+header{background:var(--g);color:#fff;padding:12px 16px;border-bottom:5px solid var(--r);display:flex;justify-content:space-between;align-items:center;gap:8px}
+main{max-width:900px;margin:auto;padding:12px}section{background:#fff;border:1px solid #9ccbb8;border-radius:12px;padding:14px;margin-bottom:12px}h2{margin:0 0 8px;font-size:1.1rem;color:var(--g)}
+input,select,button{font:inherit;padding:9px;margin:3px 0;border-radius:8px;border:1px solid #9ccbb8;max-width:100%}button{background:var(--g);color:#fff;cursor:pointer}header button{background:var(--r)}
+[hidden]{display:none!important}.scroll{overflow:auto;max-height:420px}table{border-collapse:collapse;width:100%;font-size:.85rem}td,th{border:1px solid #cde;padding:4px;min-width:70px}
+.page{display:grid;gap:3mm;width:194mm;margin:auto;break-after:page}.slip{border:2px solid var(--g);border-radius:6px;padding:2mm;font-size:8.5pt;line-height:1.45;overflow:hidden;background:#fff}.slip .top{display:flex;gap:2mm;align-items:center;justify-content:center;text-align:center;background:var(--g);color:#fff;padding:1mm}.slip img{width:12mm;height:14mm;object-fit:cover}#out{overflow:auto}
+@media print{@page{size:A4;margin:8mm}body{background:#fff}header,main>:not(#app),#app>:not(#out){display:none!important}main{padding:0;max-width:none}#out{overflow:visible}*{print-color-adjust:exact;-webkit-print-color-adjust:exact}.bw{filter:grayscale(1)}}
+#auth>:not(h2):not(p),#users,label:has(#s_register),section:has(#chg){display:none!important}
+.hl{width:194mm;margin:auto;break-after:page}.hl tr{break-inside:avoid}
+</style></head><body>
+<header><b>স্মার্ট ভোটার স্লিপ ম্যানেজার</b><button id="logout" hidden>লগ-আউট</button></header>
+<main>
+<section id="pub"><h2>পাবলিক সার্চ: আপনার ভোটার তথ্য</h2><input id="pno" placeholder="ভোটার নম্বর"> <input id="pdob" type="date"> <button id="pgo">সার্চ করুন</button><div id="pres"></div></section>
+<section id="auth"><h2>লগইন</h2><input id="em" type="email" placeholder="জিমেইল"> <input id="pw" type="password" placeholder="পাসওয়ার্ড"><br><button id="in">লগইন</button> <button id="reg">নতুন রেজিস্ট্রেশন</button></section>
+<p id="msg" role="status"></p>
+<div id="app" hidden>
+<section id="adm"><h2>অ্যাডমিন নিয়ন্ত্রণ</h2><label><input type="checkbox" id="s_register"> রেজিস্ট্রেশন চালু</label> <label><input type="checkbox" id="s_login"> ইউজার লগইন চালু</label> <label><input type="checkbox" id="s_search"> পাবলিক সার্চ চালু</label><div id="users"></div><button id="backup">ব্যাকআপ ডাউনলোড</button> <label>ব্যাকআপ ফেরত আনুন <input type="file" id="restore" accept=".json"></label></section>
+<section id="ocr"><h2>PDF থেকে ভোটার তালিকা (OCR)</h2><input type="file" id="pdf" accept="application/pdf"> <select id="cols"><option value="3">৩ কলাম</option><option value="2">২ কলাম</option><option value="1">১ কলাম</option></select> <input id="from" type="number" min="1" value="1" aria-label="শুরুর পৃষ্ঠা" style="width:80px"> থেকে <input id="to" type="number" min="1" placeholder="শেষ" style="width:80px"><br><input id="center" placeholder="ভোটকেন্দ্রের নাম"> <button id="read">পড়া শুরু</button> <button id="save">যাচাই শেষে সেভ</button><br><input id="bad" placeholder="ভুল বানান"> <input id="good" placeholder="সঠিক বানান"> <button id="spell">সব জায়গায় ঠিক করুন</button><div class="scroll"><table id="rev"></table></div></section>
+<section><h2>সার্চ ও স্লিপ</h2><button id="load">তালিকা লোড</button> <input id="q" placeholder="নাম / ভোটার নং / কেন্দ্র"><br><input id="cand" placeholder="প্রার্থীর নাম"> <input id="post" placeholder="পদ"> <input id="mark" placeholder="মার্কা"> <label>ছবি <input type="file" id="photo" accept="image/*"></label><br><select id="order"><option value="serial">ক্রমিক অনুযায়ী</option><option value="house">বাড়ি অনুযায়ী</option></select> <select id="per"><option>9</option><option>8</option><option>6</option><option>4</option></select> প্রতি পাতায় <label><input type="checkbox" id="bw"> সাদা-কালো</label> <button id="make">স্লিপ বানান</button> <button onclick="print()">প্রিন্ট / PDF সেভ</button><div id="count"></div></section>
+<section><h2>পাসওয়ার্ড পরিবর্তন</h2><input id="old" type="password" placeholder="বর্তমান পাসওয়ার্ড"> <input id="new" type="password" placeholder="নতুন পাসওয়ার্ড"> <button id="chg">পরিবর্তন করুন</button></section>
+<div id="out"></div></div></main>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/tesseract.js@5.1.1/dist/tesseract.min.js"></script>
+<script>
+const CFG=/*CFG*/null;
+async function api(op,a={}){const res=await fetch(CFG.url,{method:'POST',headers:{'Content-Type':'application/json',...(CFG.nonce&&{'X-WP-Nonce':CFG.nonce})},body:JSON.stringify({op,...a})});const j=await res.json();if(j.e||!res.ok)throw Error(j.e||j.message);return j.r}
+function localFirebase(){const watch={};
+ const emit=async p=>{if(watch[p])watch[p](await doc(p).get())};
+ const put=async l=>{for(let i=0;i<l.length;i+=300)await api('put',{items:l.slice(i,i+300)});if(l.some(x=>x[0]==='settings/app'))await emit('settings/app')};
+ const doc=path=>({path,get:async()=>{const v=await api('get',{path});return{data:()=>v??undefined}},set:(v,o)=>put([[path,v,!!o?.merge]]),update:v=>put([[path,v,true]]),onSnapshot:(cb,err)=>{watch[path]=cb;emit(path).catch(err)}});
+ const db={doc,collection:c=>({doc:()=>doc(c+'/x'+Date.now().toString(36)+Math.random().toString(36).slice(2)),get:async()=>{const docs=(await api('list',{prefix:c+'/'})).map(v=>({data:()=>v,ref:doc(c+'/'+v.voterNo)}));return{docs,forEach:f=>docs.forEach(f)}}}),
+  batch:()=>{const l=[];return{set:(r,v)=>l.push([r.path,v,false]),commit:()=>put(l)}}};
+ const au={currentUser:CFG.user?{uid:'me',email:CFG.user,emailVerified:true}:null,onAuthStateChanged:f=>f(au.currentUser),signOut:async()=>{top.location.href=CFG.logout}};
+ return{au,db}}
+const ADMIN=CFG.boss?CFG.user:'-';
+const $=i=>document.getElementById(i),say=t=>$('msg').textContent=t;
+const esc=s=>String(s??'').replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const en=s=>String(s).replace(/[০-৯]/g,d=>'০১২৩৪৫৬৭৮৯'.indexOf(d));
+const {au,db}=localFirebase(),S=db.doc('settings/app');
+pdfjsLib.GlobalWorkerOptions.workerSrc='https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+let cfg={},rows=[],all=[],photo='',boss=false;
+const run=(id,fn,ev='onclick')=>$(id)[ev]=async e=>{try{await fn(e)}catch(x){say('সমস্যা: '+x.message)}};
+S.onSnapshot(d=>{cfg=d.data()||{};['register','login','search'].forEach(k=>$('s_'+k).checked=!!cfg[k]);api('hasAdmin').then(a=>$('reg').hidden=!!a&&!cfg.register);$('pub').hidden=!cfg.search&&!boss;if(au.currentUser&&!boss&&!cfg.login)au.signOut()},x=>say('ডেটা খোলা যায়নি: '+x.message));
+run('pgo',async()=>{if(!cfg.search&&!boss)return say('পাবলিক সার্চ এখন বন্ধ');const no=en($('pno').value).replace(/\D/g,''),dob=$('pdob').value;if(!no||!dob)return say('ভোটার নম্বর ও জন্মতারিখ দিন');const d=(await db.doc('public/'+no+'_'+dob).get()).data();$('pres').innerHTML=d?`<p><b>${esc(d.name)}</b><br>ক্রমিক: ${esc(d.serial)}<br>ভোটকেন্দ্র: ${esc(d.center)}</p>`:'<p>তথ্য পাওয়া যায়নি। নম্বর ও জন্মতারিখ মিলিয়ে দেখুন।</p>'});
+const cred=()=>[$('em').value.trim(),$('pw').value];
+run('in',()=>au.signInWithEmailAndPassword(...cred()));
+run('reg',async()=>{const[e,p]=cred();await au.createUserWithEmailAndPassword(e,p)});
+run('logout',()=>au.signOut());
+au.onAuthStateChanged(async u=>{try{
+ boss=false;$('pub').hidden=!cfg.search;$('pres').innerHTML='';all=[];rows=[];$('out').innerHTML=$('rev').innerHTML=$('users').innerHTML='';$('app').hidden=$('logout').hidden=true;$('auth').hidden=!!u;if(!u)return;$('logout').hidden=false;
+ const ref=db.doc('users/'+u.uid);let me=(await ref.get()).data();
+ if(!me&&u.email!==ADMIN){const c=(await S.get()).data()||{};if(!c.register){await au.signOut();return say('রেজিস্ট্রেশন এখন বন্ধ')}me={email:u.email,blocked:false};await ref.set(me)}
+ if(!u.emailVerified){await u.sendEmailVerification();await au.signOut();return say('ইমেইলে পাঠানো লিংকে ভেরিফাই করে আবার লগইন করুন')}
+ boss=u.email===ADMIN;if(!boss&&(me.blocked||!cfg.login)){await au.signOut();return say('আপনার লগইন বন্ধ আছে')}
+ $('app').hidden=false;$('adm').hidden=$('ocr').hidden=!boss;say('স্বাগতম '+u.email);if(boss){$('pub').hidden=false;listUsers()}
+}catch(x){say('সমস্যা: '+x.message)}});
+['register','login','search'].forEach(k=>run('s_'+k,e=>S.set({[k]:e.target.checked},{merge:true}),'onchange'));
+async function listUsers(){const q=await db.collection('users').get();$('users').innerHTML='';q.forEach(d=>{const b=document.createElement('button'),v=d.data();b.textContent=v.email+(v.blocked?' : চালু করুন':' : বন্ধ করুন');b.onclick=()=>d.ref.update({blocked:!v.blocked}).then(listUsers);$('users').append(b,' ')})}
+run('chg',async()=>{const u=au.currentUser;await u.reauthenticateWithCredential({p:$('old').value});await u.updatePassword($('new').value);say('পাসওয়ার্ড পরিবর্তন হয়েছে')});
+run('backup',async()=>{const v=(await db.collection('voters').get()).docs.map(d=>d.data()),a=document.createElement('a');a.href=URL.createObjectURL(new Blob([JSON.stringify(v)],{type:'application/json'}));a.download='voter-backup.json';a.click()});
+run('restore',async e=>{const v=JSON.parse(await e.target.files[0].text()),b=db.batch();v.forEach(r=>{b.set(r.voterNo?db.doc('voters/'+r.voterNo):db.collection('voters').doc(),r);if(r.voterNo&&r.dob)b.set(db.doc(`public/${r.voterNo}_${r.dob}`),{name:r.name,serial:r.serial,center:r.center})});await b.commit();say(v.length+' টি রেকর্ড ফেরত আনা হয়েছে')},'onchange');
+const H=['serial','name','voterNo','father','mother','dob','address','house'],HB=['ক্রমিক','নাম','ভোটার নং','পিতা','মাতা','জন্মতারিখ','ঠিকানা','বাড়ি'];
+function parse(t){return t.split(/(?=[০-৯\d]{3,4}\s*[.।,]\s*নাম)/).filter(b=>/নাম/.test(b)&&/ভোটার/.test(b)).map(b=>{const g=r=>(b.match(r)?.[1]||'').trim(),d=en(b).match(/(\d{1,2})[\/\-.](\d{1,2})[\/\-.](\d{4})/);
+ return{house:'',serial:g(/^([০-৯\d]+)/),name:g(/নাম\s*[:ঃ]?\s*(.+)/),voterNo:en(g(/ভোটার\s*(?:নং|নম্বর)\s*[:ঃ]?\s*([০-৯\d ]+)/)).replace(/\D/g,''),father:g(/পিতা\s*[:ঃ]?\s*(.+)/),mother:g(/মাতা\s*[:ঃ]?\s*(.+)/),dob:d?`${d[3]}-${d[2].padStart(2,'0')}-${d[1].padStart(2,'0')}`:'',address:g(/ঠিকানা\s*[:ঃ]?\s*([\s\S]+)/).replace(/\s+/g,' ')}})}
+// নির্বাচন কমিশনের PDF-এর বিকৃত বাংলা ঠিক করা
+const MAP={'\u008c':'ন্জ','Ǝ':'স্তু','ý':'ঞ্জ','õ':'জ্জ','Ï':'ে','Ð':'ৈ','Ģ':'ন্ত','Ɓ':'রু','Ĵ':'প্র','û':'ঞ্চ','Ř':'শ্র','ê':'ঙ্গ','Ə':'ন্দু','ń':'ম্ব','Ş':'স্ট','ĺ':'ব্দ','ƀ':'সু','Ĥ':'ন্দ','ė':'দ্দ','ē':'ত্ত','Ō':'ল্ল','Ë':'্য','×':'ক্ত','Ĩ':'ন্ন','ƃ':'দু','Ƅ':'শু','ƣ':'কু','Ɔ':'হু','ũ':'স্ত','ſ':'নু','Ň':'ম্ম','Ĕ':'ত্র','ă':'ড্র','Ľ':'ব্র','Ù':'ক্ষ','ĥ':'ন্ম','ļ':'ব্ব','Ñ':'ব্ব','ű':'স্ত্র','Ů':'স্ব'};
+const CL='[ক-হ\u09dc-\u09df]\u09bc?(?:্[ক-হ\u09dc-\u09df]\u09bc?)*';
+const fix=s=>s.replace(/◌ী/g,'ৗ').replace(/./gu,c=>MAP[c]??c).replace(new RegExp(`(${CL})Î`,'g'),'র্$1').replace(new RegExp(`([িেৈ])(${CL})`,'g'),'$2$1').replace(/ঁ([া-ৌ])/g,'$1ঁ').normalize('NFC');
+async function textRows(pg){const open={},out=[];for(const it of (await pg.getTextContent()).items){const t=it.str.trim();if(!t)continue;const x=Math.round(it.transform[4]);if(/^[০-৯]{3,4}\.\s*নাম/.test(t))out.push(open[x]=[t]);else if(open[x])open[x].push(t)}return out.flatMap(l=>parse(fix(l.join('\n'))))}
+let dict=[];try{dict=JSON.parse(localStorage.vsmDict||'[]')}catch(e){}
+const correct=()=>rows.forEach(r=>['name','father','mother','address'].forEach(k=>dict.forEach(([a,b])=>r[k]=r[k].split(a).join(b))));
+const table=()=>$('rev').innerHTML='<tr>'+HB.map(h=>`<th>${h}</th>`).join('')+'</tr>'+rows.map((r,i)=>'<tr>'+H.map(k=>`<td contenteditable data-i="${i}" data-k="${k}"${/[^\u0980-\u09FF\u200c\u200d -~।]/.test(r[k])?' style="background:#ffe58a"':''}>${esc(r[k])}</td>`).join('')+'</tr>').join('');
+$('rev').oninput=e=>rows[e.target.dataset.i][e.target.dataset.k]=e.target.textContent.trim();
+run('read',async()=>{const f=$('pdf').files[0];if(!f)return say('PDF বাছাই করুন');$('read').disabled=true;let w;try{
+ const doc=await pdfjsLib.getDocument({data:await f.arrayBuffer()}).promise,n=+$('cols').value,last=Math.min(+$('to').value||doc.numPages,doc.numPages);
+ rows=[];
+ for(let p=+$('from').value||1;p<=last;p++){const pg=await doc.getPage(p),direct=await textRows(pg);if(direct.length){rows.push(...direct);say(`পৃষ্ঠা ${p}/${last} পড়া হয়েছে`);table();continue}
+  if(!w){w=await Tesseract.createWorker(['ben','eng']);await w.setParameters({tessedit_pageseg_mode:'6'})}
+  const vp=pg.getViewport({scale:3.5}),c=document.createElement('canvas');c.width=vp.width;c.height=vp.height;await pg.render({canvasContext:c.getContext('2d'),viewport:vp}).promise;
+  for(let i=0;i<n;i++){say(`পৃষ্ঠা ${p}/${last}, কলাম ${i+1} পড়া হচ্ছে…`);const s=document.createElement('canvas');s.width=Math.ceil(c.width/n);s.height=c.height;const x=s.getContext('2d');x.filter='grayscale(1) contrast(1.6)';x.drawImage(c,i*c.width/n,0,c.width/n,c.height,0,0,s.width,s.height);rows.push(...parse((await w.recognize(s)).data.text))}table()}
+ correct();table();say(rows.length+' জন পাওয়া গেছে। ভুল থাকলে ঘরে চাপ দিয়ে ঠিক করুন, তারপর সেভ দিন।')}finally{if(w)await w.terminate();$('read').disabled=false}});
+run('spell',()=>{const a=$('bad').value.trim().normalize('NFC'),b=$('good').value.trim().normalize('NFC');if(!a)return say('ভুল বানানটি লিখুন');dict.push([a,b]);try{localStorage.vsmDict=JSON.stringify(dict)}catch(e){}correct();table();say('ঠিক করা হয়েছে। এখন সেভ দিন।')});
+run('save',async()=>{const center=$('center').value.trim();if(!rows.length||!center)return say('তালিকা পড়ুন ও কেন্দ্রের নাম দিন');
+ for(let i=0;i<rows.length;i+=200){const b=db.batch();rows.slice(i,i+200).forEach(r=>{const no=en(r.voterNo).replace(/\D/g,'');b.set(no?db.doc('voters/'+no):db.collection('voters').doc(),{...r,voterNo:no,center});if(no&&/^\d{4}-\d\d-\d\d$/.test(r.dob))b.set(db.doc(`public/${no}_${r.dob}`),{name:r.name,serial:r.serial,center})});await b.commit()}say(rows.length+' টি রেকর্ড সেভ হয়েছে')});
+const found=()=>{const q=en($('q').value.trim().toLowerCase());return all.filter(r=>en([r.name,r.voterNo,r.center].join(' ').toLowerCase()).includes(q))};
+const count=()=>$('count').textContent=`মিলেছে ${found().length} জন`;
+run('load',async()=>{all=(await db.collection('voters').get()).docs.map(d=>d.data()).sort((a,b)=>a.center.localeCompare(b.center)||en(a.serial)-en(b.serial));count()});$('q').oninput=count;
+$('photo').onchange=e=>{const r=new FileReader();r.onload=()=>photo=r.result;if(e.target.files[0])r.readAsDataURL(e.target.files[0])};
+// একই বাড়ি: বাড়ির নম্বর/নাম থাকলে তা দিয়ে, না থাকলে বাবা-মা ও সন্তান মিলিয়ে (অনুমান)
+function houses(list){
+ const nm=s=>String(s||'').replace(/মোছাঃ|মোঃ|মোহাম্মদ|\s/g,''),up=list.map((_,i)=>i),find=i=>up[i]===i?i:up[i]=find(up[i]),seen={};
+ const home=r=>r.house||String(r.address||'').split(',').map(s=>s.trim()).find(s=>/বাড়|বাড়|বাড়|[১-৯1-9]/.test(s.normalize('NFC')))||'';
+ const link=(k,i)=>{if(k in seen)up[find(i)]=find(seen[k]);else seen[k]=i};
+ list.forEach((r,i)=>{const h=home(r),p=r.center+'|';if(h)link(p+'h|'+h,i);else if(r.father&&r.mother)link(p+'p|'+nm(r.father)+'|'+nm(r.mother),i)});
+ list.forEach((r,i)=>{if(home(r))return;const j=list.findIndex(x=>x.center===r.center&&x.address===r.address&&nm(x.name)===nm(r.father));if(j>=0&&!home(list[j]))up[find(i)]=find(j)});
+ const g={};list.forEach((r,i)=>(g[find(i)]??=[]).push(r));return Object.values(g)}
+run('make',()=>{let list=found(),first='';if($('order').value==='house'){const g=houses(list);list=g.flatMap((m,k)=>m.map(r=>({...r,no:k+1})));first='<table class="hl"><thead><tr><th>বাড়ি</th><th>ঠিকানা</th><th>ভোটার (ক্রমিক - নাম)</th><th>জন</th><th>দেওয়া হয়েছে</th></tr></thead>'+g.map((m,k)=>`<tr><td>${k+1}</td><td>${esc(m[0].house||m[0].address)}</td><td>${m.map(r=>esc(r.serial+' - '+r.name)).join('<br>')}</td><td>${m.length}</td><td>${'☐ '.repeat(m.length)}</td></tr>`).join('')+'</table>'}const n=+$('per').value,cl=n==9?3:2;if(!list.length)return say('আগে তালিকা লোড করুন');let h=first;
+ for(let i=0;i<list.length;i+=n)h+=`<div class="page" style="grid-template-columns:repeat(${cl},1fr)">`+list.slice(i,i+n).map(r=>`<div class="slip">${r.no?`<b>বাড়ি ${r.no}</b>`:''}<div class="top">${photo?`<img src="${photo}">`:''}<div><b>${esc($('cand').value)}</b><br>${esc($('post').value)} · মার্কা: ${esc($('mark').value)}</div></div>ক্রমিক: ${esc(r.serial)}<br>ভোটার নং: ${esc(r.voterNo)}<br>নাম: ${esc(r.name)}<br>পিতা: ${esc(r.father)}<br>মাতা: ${esc(r.mother)}<br>ঠিকানা: ${esc(r.address)}<br><b>কেন্দ্র: ${esc(r.center)}</b></div>`).join('')+'</div>';
+ $('out').className=$('bw').checked?'bw':'';$('out').innerHTML=h});
+</script><script>
+const L=(u,t)=>u?`<a href="${u}" target="_top">${t}</a> `:'';
+$('auth').insertAdjacentHTML('beforeend','<p>'+L(CFG.login,'লগইন করুন')+L(CFG.register,'রেজিস্ট্রেশন')+L(CFG.lost,'পাসওয়ার্ড ভুলে গেছি')+'</p>');
+if(CFG.user)$('app').insertAdjacentHTML('afterbegin','<p>'+L(CFG.profile,'পাসওয়ার্ড পরিবর্তন করুন')+'</p>');
+</script></body></html>
